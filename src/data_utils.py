@@ -219,12 +219,17 @@ def build_coco_ground_truth(
 
 
 def _safe_link_or_copy(src: Path, dst: Path) -> None:
-    if dst.exists():
+    if dst.exists() or dst.is_symlink():
         return
     try:
         os.symlink(src, dst)
+    except FileExistsError:
+        return
     except OSError:
-        shutil.copy2(src, dst)
+        try:
+            shutil.copy2(src, dst)
+        except (FileExistsError, shutil.SameFileError):
+            return
 
 
 def build_yolo_fold_dataset(
@@ -248,13 +253,16 @@ def build_yolo_fold_dataset(
         _safe_link_or_copy(src_img, dst_img)
 
         dst_lbl = fold_dir / "labels" / split / f"{stem}.txt"
-        lines = []
-        for b in labels_by_stem.get(stem, []):
-            lines.append(
-                f"{int(b['class'])} {float(b['x_center']):.6f} {float(b['y_center']):.6f} "
-                f"{float(b['width']):.6f} {float(b['height']):.6f}"
-            )
-        dst_lbl.write_text("\n".join(lines), encoding="utf-8")
+        if not dst_lbl.exists():
+            lines = []
+            for b in labels_by_stem.get(stem, []):
+                lines.append(
+                    f"{int(b['class'])} {float(b['x_center']):.6f} {float(b['y_center']):.6f} "
+                    f"{float(b['width']):.6f} {float(b['height']):.6f}"
+                )
+            tmp_lbl = dst_lbl.with_name(f"{dst_lbl.name}.tmp.{os.getpid()}")
+            tmp_lbl.write_text("\n".join(lines), encoding="utf-8")
+            os.replace(tmp_lbl, dst_lbl)
 
     yaml_path = fold_dir / "data.yaml"
     data_cfg = {
@@ -264,6 +272,8 @@ def build_yolo_fold_dataset(
         "nc": len(CLASS_NAMES),
         "names": dict(sorted(CLASS_NAMES.items())),
     }
-    with open(yaml_path, "w", encoding="utf-8") as f:
+    tmp_yaml = yaml_path.with_name(f"{yaml_path.name}.tmp.{os.getpid()}")
+    with open(tmp_yaml, "w", encoding="utf-8") as f:
         yaml.safe_dump(data_cfg, f, sort_keys=False)
+    os.replace(tmp_yaml, yaml_path)
     return yaml_path
