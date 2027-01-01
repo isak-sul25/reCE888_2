@@ -1,0 +1,7 @@
+{
+  "n_train": 902,
+  "n_boxes": 1254,
+  "overlapping_pairs_gt_0": 310,
+  "overlapping_pairs_gt_01": 269,
+  "max_pairwise_iou": 0.8674801007171862
+}

@@ -1,28 +1,28 @@
+%% Based on the official IEEEtran.cls V1.4b bare_jrnl.tex template.
 \documentclass[journal]{IEEEtran}
 
+\usepackage{cite}
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{url}
 \usepackage[hidelinks]{hyperref}
-\usepackage{xcolor}
-\usepackage{subcaption}
 
-\newcommand{\todo}[1]{\textcolor{red}{[TBD: #1]}}
+\hyphenation{op-tical net-works semi-conduc-tor}
 
 \begin{document}
 
 \title{Explainable Multi-Object Detection of Surgical Instruments in Cluttered Tray Environments: A Cross-Family Benchmark and Grad-CAM Reliability Analysis}
 
-\author{Author Name% <- Replace with your name before Overleaf submission
-\thanks{School of Computer Science and Electronic Engineering, University of Essex, Colchester, CO4 3SQ, U.K. E-mail: \todo{your.email@essex.ac.uk}. Source code, configs, standalone Kaggle notebooks, and reproduction instructions are publicly available at \url{https://github.com/isak-sul25/reCE888_2}.}}
+\author{Author~Name% <- Replace with your full name before Overleaf submission
+\thanks{School of Computer Science and Electronic Engineering, University of Essex, Colchester, CO4 3SQ, U.K. E-mail: [your.email@essex.ac.uk]. Source code, YAML configurations, pre-registered selection rules, locked CV splits, and reproduction instructions are maintained at \url{https://github.com/isak-sul25/reCE888_2}.}}
 
 \maketitle
 
-% Strictly <= 250 words
+% RESULT_PENDING: Finalize abstract LAST with exact Tier 1 / Tier 2 numbers. Strictly <= 250 words.
 \begin{abstract}
-Automated localisation and classification of surgical instruments in cluttered trays can support instrument counting, workflow monitoring, and patient-safety auditing. However, reflective metal-on-metal scenes, subtle inter-class curvature differences, partial occlusions, and varied background surfaces pose substantial challenges for both accuracy and interpretability. This paper presents a reproducible, cross-family object detection benchmark evaluated on 902 annotated training images (1,254 bounding boxes across four classes: bistoury, dissection forceps, straight scissors, and curved scissor) using a unified \texttt{pycocotools} protocol over a deterministic 5-fold stratified split balanced across classes, object counts, and inferred visual domains. Contrary to generic expectations of high-resolution colour imagery, exploratory inspection revealed that all 3,009 train and test images are $640\times480$ single-channel grayscale JPEGs spanning three distinct backgrounds (reflective embossed metal trays, white matte grids, and dark matte surfaces). Five model configurations spanning one-stage convolutional (YOLO11s baseline, domain-augmented YOLO11s, and upscaled YOLO11m@960), transformer-based (RT-DETR-L), and two-stage anchor-based (Faster R-CNN ResNet50-FPN~v2) architectures are compared alongside nested out-of-fold Weighted Boxes Fusion (WBF). To audit model reliability beyond aggregate detection scores, we implement detection-specific, multi-scale Grad-CAM operating on pre-sigmoid class logits from the responsible YOLO11 neck layer (P3--P5), accompanied by Energy-in-Box, Pointing Game, weight-randomisation sanity, and pixel-deletion faithfulness checks. \todo{Insert final quantitative headline findings (winning mAP@0.5:0.95, delta vs baseline, primary error mode, and Grad-CAM faithfulness summary) after Kaggle runs complete.} Our findings highlight both practical gains from domain-aware design and key limitations of gradient-based saliency as clinical evidence.
+Automated localisation and classification of surgical instruments in cluttered trays can support instrument counting, workflow auditing, and patient-safety verification. However, reflective metal-on-metal scenes, subtle curvature differences between straight and curved scissors, partial occlusions, and varied background surfaces challenge both detection accuracy and interpretability. This paper presents a reproducible, cross-family object detection benchmark on 902 annotated training images (1,254 bounding boxes across four classes: bistoury, dissection forceps, straight scissors, and curved scissor) using a unified \texttt{pycocotools} evaluator over a locked, deterministic 5-fold stratified split balanced across classes, object counts, and inferred background domains. Exploratory inspection revealed that all 3,009 train and test images are $640\times480$ single-channel grayscale JPEGs spanning three distinct backgrounds (reflective embossed metal trays, dark matte surfaces, and white matte grids). Under a pre-registered selection rule using image-level paired bootstrapping ($n=902$, $B=1{,}000$), we compare one-stage convolutional (YOLO11s baseline, YOLO11s with a geometry-preserving domain-aware recipe, plus Tier~2 capacity/resolution/rotation ablations), end-to-end transformer (RT-DETR-L), and two-stage anchor-based (Faster R-CNN ResNet50-FPN~v2) architectures alongside nested out-of-fold Weighted Boxes Fusion (WBF). To audit reliability beyond aggregate detection scores, we implement detection-specific, multi-scale Grad-CAM operating on pre-sigmoid class logits from the responsible YOLO11 neck layer (P3--P5), evaluated via Energy-in-Box, Pointing Game, \texttt{cv3} weight-randomisation sanity checks, and pixel-deletion faithfulness curves. [RESULT\_PENDING: insert final winning mAP@0.5:0.95, bootstrap delta vs.\ baseline, primary error mode, and Grad-CAM reliability takeaway.]
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -32,29 +32,29 @@ Surgical instrument detection, object detection, YOLO11, RT-DETR, Faster R-CNN, 
 \section{Introduction}
 \IEEEPARstart{A}{ccurate} counting and localisation of surgical instruments before and after clinical procedures is essential for preventing retained surgical items and streamlining operating-theatre workflows. Automated computer vision systems offer a promising decision-support layer, yet deployment in safety-critical healthcare environments demands two coupled properties: high localisation fidelity under cluttered, reflective conditions and transparent visual attribution enabling practitioners to scrutinise failure modes~\cite{ragab2024yolo,cai2025yolo}.
 
-In this study, we investigate multi-object detection across four surgical instrument classes---bistoury (class~0), dissection forceps (class~1), straight scissors (class~2), and curved scissor (class~3)---on a 3,009-image dataset (902 labelled training, 2,107 unlabelled test). Preliminary data auditing uncovered three concrete characteristics that directly shape modelling choices: (i) all images are $640\times480$ single-channel grayscale JPEGs rather than high-resolution RGB frames; (ii) scenes span at least three visually distinct backgrounds (reflective embossed metal surgical trays, white matte grids, and dark matte surfaces); and (iii) multi-object clutter is imbalanced (66.1\% single-object, 31.4\% two-object, 0\% three-object, and only 2.5\% four-object scenes) with frequent metal-on-metal overlap.
+In this study, we investigate multi-object detection across four surgical instrument classes---bistoury (class~0), dissection forceps (class~1), straight scissors (class~2), and curved scissor (class~3)---on a 3,009-image dataset (902 labelled training, 2,107 unlabelled test). Preliminary data auditing uncovered three concrete characteristics that directly shape modelling choices: (i) all images are $640\times480$ single-channel grayscale JPEGs rather than high-resolution RGB frames; (ii) scenes span three visually distinct backgrounds (reflective embossed metal surgical trays, dark matte surfaces, and white matte grids); and (iii) multi-object clutter is heavily skewed (66.1\% single-object, 31.4\% two-object, 0\% three-object, and only 2.5\% four-object scenes) with frequent metal-on-metal overlap (maximum pairwise ground-truth IoU of 0.867).
 
 This work addresses three research questions:
 \begin{enumerate}
-  \item \textbf{RQ1 (Domain-aware detection):} Do grayscale/metal-specific augmentations and higher input resolution improve COCO mAP@0.5:0.95 over a standard YOLO11 baseline?
-  \item \textbf{RQ2 (Architectural diversity):} How do modern one-stage CNN (YOLO11), end-to-end transformer (RT-DETR-L), and two-stage CNN (Faster R-CNN ResNet50-FPN~v2) detectors compare under a unified 5-fold stratified evaluation, and does Weighted Boxes Fusion (WBF) yield consistent gains?
-  \item \textbf{RQ3 (Attribution reliability):} When true detection-specific Grad-CAM~\cite{selvaraju2017gradcam} is applied to pre-sigmoid class logits on responsible feature-pyramid layers, do attributions localise true instrument geometry across domains, and where do they fail?
+  \item \textbf{RQ1 (Domain-aware detection):} Does a geometry-preserving, grayscale-aware training recipe improve COCO mAP@0.5:0.95 over a standard YOLO11s baseline under identical epoch budgets?
+  \item \textbf{RQ2 (Architectural diversity):} How do modern one-stage CNN (YOLO11), end-to-end transformer (RT-DETR-L), and two-stage CNN (Faster R-CNN ResNet50-FPN~v2) detectors compare under a unified 5-fold evaluation, and does nested Weighted Boxes Fusion (WBF) yield statistically significant gains under image-level paired bootstrapping?
+  \item \textbf{RQ3 (Attribution reliability):} When detection-specific Grad-CAM~\cite{selvaraju2017gradcam} is applied to pre-sigmoid class logits on responsible feature-pyramid layers, do attributions localise true instrument geometry across domains, pass weight-randomisation sanity checks, and explain the submitted detector?
 \end{enumerate}
 
-The full codebase, configurations, standalone Kaggle execution notebooks, deterministic fold splits, and submission validator are maintained at \url{https://github.com/isak-sul25/reCE888_2}.
+The single-source-of-truth codebase (\texttt{src/}), YAML hyperparameter configurations, pre-registered selection rule, locked fold splits, and thin Kaggle driver notebook are available at \url{https://github.com/isak-sul25/reCE888_2}.
 
 \section{Related Work}
-\subsection{Object Detection Paradigms in Medical Imaging}
-Modern object detection spans three dominant architectural families. Two-stage anchor-based detectors such as Faster R-CNN~\cite{ren2017fasterrcnn} pair a Region Proposal Network (RPN) with RoIAlign-based classification and box refinement; despite slower inference, they remain strong accuracy references in medical imaging benchmarks. In contrast, single-stage YOLO architectures~\cite{ragab2024yolo,cai2025yolo} formulate detection as dense grid regression and classification, balancing real-time throughput with strong accuracy. Systematic reviews of medical YOLO applications highlight rapid adoption across surgical and radiographic tasks while repeatedly identifying class imbalance, specular glare, fine-grained inter-class similarity, and occlusion as persistent failure sources~\cite{ragab2024yolo,cai2025yolo}. Recent YOLO11~\cite{jocher2024yolo11} refinements improve feature-extraction efficiency and small-object representation over earlier variants.
+\subsection{Object Detection Paradigms in Surgical and Medical Imaging}
+Modern object detection spans three dominant architectural families. Two-stage anchor-based detectors such as Faster R-CNN~\cite{ren2017fasterrcnn} pair a Region Proposal Network (RPN) with RoIAlign-based classification and box refinement; in surgical video analysis, region-based detectors have been widely used to localise instruments for tool tracking and operative skill assessment~\cite{jin2018tool}, building on foundational multi-task architectures such as EndoNet~\cite{twinanda2017endonet}. In contrast, single-stage YOLO architectures~\cite{ragab2024yolo,cai2025yolo} formulate detection as dense grid regression and classification, trading modest proposal flexibility for substantially higher throughput. Systematic reviews of medical YOLO applications document strong adoption across surgical and radiographic tasks while repeatedly identifying specular glare, class imbalance, fine-grained inter-class similarity, and occlusion as persistent failure sources~\cite{ragab2024yolo,cai2025yolo}. YOLO11~\cite{jocher2024yolo11} further refines feature extraction via C3k2 blocks and spatial attention.
 
-More recently, end-to-end transformer detectors such as DETR~\cite{carion2020detr} and its real-time hybrid successor RT-DETR~\cite{zhao2024rtdetr} replace hand-crafted anchors and non-maximum suppression (NMS) with global self-attention and bipartite Hungarian matching. In cluttered, overlapping instrument scenes, global attention and set-based duplicate removal are theoretically advantageous compared with greedy NMS, which can inadvertently suppress adjacent overlapping instruments of the same class. Rather than comparing detectors using incompatible library defaults, we benchmark representatives of all three families under identical COCO evaluation criteria~\cite{lin2014coco} and examine box-level ensembling via Weighted Boxes Fusion (WBF)~\cite{solovyev2021wbf}.
+More recently, end-to-end transformer detectors such as DETR~\cite{carion2020detr} and RT-DETR~\cite{zhao2024rtdetr} replace hand-crafted anchors and non-maximum suppression (NMS) with global self-attention and bipartite Hungarian matching. In cluttered surgical trays where overlapping instruments share high IoU, set-based duplicate removal is theoretically attractive relative to greedy NMS. Beyond architecture choice, axis-aligned bounding-box regression on elongated, diagonally oriented objects is known to suffer from background inclusion and rotation-induced box bloat---a limitation motivating oriented detection methods such as RoI Transformer~\cite{ding2019roitransformer}. Rather than comparing detectors via library-specific defaults, we benchmark representatives of all three families under identical COCO evaluation criteria~\cite{lin2014coco} and examine box-level ensembling via Weighted Boxes Fusion (WBF)~\cite{solovyev2021wbf}.
 
 \subsection{Explainable AI for Object Detectors}
-Grad-CAM~\cite{selvaraju2017gradcam} computes class-discriminative saliency maps by global-average-pooling gradients of a target score with respect to convolutional feature activations. While widely adopted in medical image classification, adapting Grad-CAM to object detectors introduces subtle pitfalls: applying post-NMS wrappers detaches gradients, differentiating post-sigmoid probabilities induces gradient saturation, and multi-scale feature pyramids require attributing each prediction to its responsible scale. Variants such as Grad-CAM++~\cite{chattopadhay2018gradcampp} refine pixel weighting via higher-order derivatives, whereas perturbation methods such as RISE~\cite{petsiuk2018rise} offer model-agnostic explanations at substantially higher compute cost. Crucially, Adebayo \textit{et al.}~\cite{adebayo2018sanity} demonstrated that visually plausible saliency maps can be invariant to learned weights and behave like edge detectors. Consequently, attribution analysis should pair visual inspection with quantitative diagnostics (e.g., Energy-in-Box, Pointing Game, weight-randomisation sanity checks, and deletion faithfulness) rather than relying on anecdotal heatmaps alone.
+Grad-CAM~\cite{selvaraju2017gradcam} generates class-discriminative saliency maps by global-average-pooling gradients of a target score with respect to convolutional feature activations. While widely adopted in classification, adapting Grad-CAM to object detectors requires care: post-NMS wrappers detach gradients, differentiating post-sigmoid probabilities induces saturation, and multi-scale feature pyramids require attributing each prediction to its responsible scale. Alternatives such as Grad-CAM++~\cite{chattopadhay2018gradcampp} refine pixel weighting via higher-order derivatives, whereas perturbation-based RISE~\cite{petsiuk2018rise} and its detector-specific extension D-RISE~\cite{petsiuk2021drise} offer model-agnostic explanations at substantially higher computational cost. Crucially, Adebayo \textit{et al.}~\cite{adebayo2018sanity} demonstrated that visually plausible saliency maps can be invariant to learned weights. Consequently, attribution analysis should pair visual inspection with quantitative diagnostics---including Energy-in-Box, Pointing Game~\cite{zhang2018topdown}, cascading weight-randomisation sanity checks, and deletion faithfulness curves.
 
 \section{Methodology}
 \subsection{Dataset Audit and Visual Domain Analysis}
-Table~\ref{tab:dataset_stats} summarises our verified exploratory audit. All 902 training images (1,254 ground-truth bounding boxes) and 2,107 test images share dimensions $640\times480$ with a single grayscale channel (\texttt{L}), stored as JPEGs. Train labels contain zero empty images, zero out-of-bounds boxes, zero filename overlap with test, and zero exact MD5 duplicates. Two exact MD5 duplicate pairs were identified within the unlabelled test set (all 2,107 keys are retained in the submission file). Class distribution is well balanced across bistoury (300), dissection forceps (306), straight scissors (291), and curved scissor (357). However, scenes per image exhibit a sharp skew: 596 images contain 1 object, 283 contain 2, 0 contain 3, and only 23 contain 4 instruments.
+Table~\ref{tab:dataset_stats} summarises the verified exploratory audit. All 902 training images (1,254 bounding boxes) and 2,107 test images share dimensions $640\times480$ with a single grayscale channel (\texttt{L}), stored as JPEGs. Training labels contain zero empty images, zero out-of-bounds boxes, zero filename overlap with test, and zero exact MD5 duplicates. Two exact MD5 duplicate pairs were identified within the unlabelled test set (\texttt{2houhbh0g8/hkl16hfqbn} and \texttt{de5zk5no0j/z5nuumqkuf}); all 2,107 keys are retained in the submission file. Class counts are balanced across bistoury (300), dissection forceps (306), straight scissors (291), and curved scissor (357), while object clutter is heavily skewed: 596 images contain 1 object, 283 contain 2, 0 contain 3, and 23 contain 4 instruments. Notably, 269 of 421 multi-object pairs overlap with $\mathrm{IoU}>0.10$ (maximum 0.867).
 
 \begin{table}[!t]
 \centering
@@ -72,129 +72,104 @@ Class 1: Dissection Forceps & 306 boxes \\
 Class 2: Straight Scissors & 291 boxes \\
 Class 3: Curved Scissor & 357 boxes \\
 Boxes/image (1 / 2 / 3 / 4) & 596 / 283 / 0 / 23 \\
+Overlapping pairs ($\mathrm{IoU}>0.10$ / max IoU) & 269 / 0.867 \\
+Inferred domains (metal / dark / white) & 630 / 228 / 44 \\
 Exact MD5 duplicates (train / test pairs) & 0 / 2 \\
-Near-duplicates (\texttt{phash}$\le 4$) & \todo{Fill from split\_audit.json} \\
+pHash$\le 4$ pairs (train / train--test) & 1,924 / 1,327 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Visual inspection revealed three distinct imaging environments: embossed stainless-steel trays with pronounced specular glare, bright white matte grid backgrounds, and dark matte surfaces. To stratify accurately across these environments without manual labelling bias, we extracted grayscale intensity, border-strip, dark/bright pixel fraction, and gradient-edge statistics and clustered training images via standardised $k$-means ($k=3$), ordering clusters deterministically by mean luminance (\texttt{dark\_matte}, \texttt{metal\_tray}, \texttt{white\_matte}).
+Visual inspection revealed three distinct imaging environments: embossed stainless-steel trays with pronounced specular glare, dark matte surfaces, and bright white matte grid backgrounds. We extracted grayscale intensity, border-strip, dark/bright pixel fraction, and edge-density statistics and clustered training images via standardised $k$-means ($k=3$), ordering clusters deterministically by mean luminance (\texttt{dark\_matte}: 228, \texttt{metal\_tray}: 630, \texttt{white\_matte}: 44).
 
-\begin{figure}[!t]
-\centering
-% Uncomment once Stage 01 PNG is copied into report/figures/
-% \includegraphics[width=\columnwidth]{figures/eda_overview.png}
-\fbox{\parbox{0.94\columnwidth}{\centering\vspace{1.6cm}\todo{Insert \texttt{eda\_overview.png} from Stage 01}\vspace{1.6cm}}}
-\caption{Dataset distribution overview: class box counts, object-count skew (zero 3-object scenes), inferred background domains, and pairwise overlap IoU in multi-object scenes.}
-\label{fig:eda_overview}
-\end{figure}
-
-\subsection{Stratified 5-Fold Cross-Validation}
-Rather than relying on a single noisy random split over 902 images (where random variation can move a 4-object scene between train and validation), we construct a deterministic 5-fold stratified split (\texttt{seed=42}) using multi-label stratification~\cite{sechidis2011multilabel} balancing (i) class presence flags ($c_0\ldots c_3$), (ii) object-count buckets ($1,2,4$), and (iii) inferred background domain. Perceptual-hash near-duplicates ($\mathrm{d}_{\text{phash}}\le 4$) are grouped atomically into the same fold to prevent leakage. All images are converted to 3-channel replicated grayscale ($\text{L}\to\text{RGB}$) to match ImageNet/COCO-pretrained detector backbones.
+\subsection{Locked 5-Fold Stratified Split and Similarity Audit}
+We construct a deterministic, locked 5-fold split (\texttt{splits/folds.csv}, MD5 \texttt{dff95541bbfdf1d44d33fd1ab7271c46}) using multi-label stratification~\cite{sechidis2011multilabel} balancing class presence ($c_0\ldots c_3$), object-count buckets ($1,2,4$), and background domain. All images are converted to 3-channel replicated grayscale ($\text{L}\to\text{RGB}$) for pretrained ImageNet/COCO backbones. Perceptual-hash auditing ($\mathrm{d}_{\text{phash}}\le 4$) flagged 1,924 train--train pairs and 1,327 test images near a train image; on fixed-background embossed trays, pHash conflates distinct instrument layouts sharing the same tray texture, chaining images into giant components if grouped directly. To monitor potential optimism across folds, we audit within-fold versus cross-fold nearest-neighbour standardised feature distances (\texttt{fold\_similarity\_audit.json}).
 
 \subsection{Experimental Configurations and Training Protocol}
-Table~\ref{tab:configs} details our five evaluated configurations plus WBF ensembling. All YOLO11 and RT-DETR models are trained via Ultralytics~\cite{jocher2024yolo11} using automatic mixed precision (AMP) and early stopping on validation mAP@0.5:0.95. Domain-tuned configurations (\texttt{M1}, \texttt{M2}) disable meaningless hue/saturation jitter (\texttt{hsv\_h=0}, \texttt{hsv\_s=0}) for grayscale inputs, introduce top-down geometric invariance (vertical/horizontal flips, $\pm25^\circ$ rotation), add copy-paste and mosaic augmentation to enrich scarce 4-object clutter (disabled for the final 15 epochs via \texttt{close\_mosaic=15}), and apply Albumentations~\cite{buslaev2020albumentations} CLAHE, gamma, brightness/contrast, noise, and mild blur transforms to improve robustness under specular tray glare. \texttt{M4} fine-tunes Torchvision Faster R-CNN ResNet50-FPN~v2~\cite{ren2017fasterrcnn} with AdamW, cosine annealing, gradient clipping, and matched Albumentations.
+All hyperparameters reside strictly in version-controlled YAML files under \texttt{configs/} and are executed via isolated single-fold CLI scripts (\texttt{src/train\_ultralytics.py}, \texttt{src/train\_frcnn.py}). Table~\ref{tab:configs} summarises the Tier~1 cross-family benchmark and Tier~2 ablations. In preliminary exploration, \texttt{optimizer=auto} in Ultralytics resolved to \texttt{AdamW} ($\mathrm{lr}=0.00125$); every run saves its resolved optimizer, Ultralytics \texttt{args.yaml}, and instantiated Albumentations~\cite{buslaev2020albumentations} transform list to \texttt{configs\_resolved/}. Configuration \texttt{M1} evaluates a \emph{bundled domain-aware recipe} (hue/saturation jitter disabled, lossless horizontal/vertical flips, zero non-90$^\circ$ rotation, \texttt{mosaic=0.6}, and CLAHE/brightness/gamma/noise/blur via Albumentations); note that passing \texttt{augmentations=[...]} in Ultralytics \emph{replaces} its default Albumentations stack (\texttt{Blur}, \texttt{MedianBlur}, \texttt{ToGray}, \texttt{CLAHE}) rather than appending to it, so \texttt{M0} and \texttt{M1} differ across their entire Albumentations pipeline. Improvements or regressions cannot therefore be attributed to a single transform in isolation. Non-90$^\circ$ rotation (\texttt{degrees=25}) is isolated separately in Tier~2 (\texttt{M1\_rot}) to test axis-aligned box bloat on slender instruments.
 
 \begin{table}[!t]
 \centering
-\caption{Experimental Matrix Evaluated on Shared 5-Fold Stratified CV}
+\caption{Experimental Matrix (Shared Locked 5-Fold Stratified CV)}
 \label{tab:configs}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{llccc}
 \toprule
-\textbf{ID} & \textbf{Model} & \textbf{ImgSz} & \textbf{Optimizer/Epochs} & \textbf{Key Design Change} \\
+\textbf{ID (Tier)} & \textbf{Model} & \textbf{ImgSz} & \textbf{Epochs} & \textbf{Role / Key Change} \\
 \midrule
-M0 & YOLO11s & 640 & auto / 100 & Default Ultralytics baseline \\
-M1 & YOLO11s & 640 & AdamW / 120 & Grayscale/metal domain aug + copy-paste \\
-M2 & YOLO11m & 960 & AdamW / 120 & Upscaled resolution + capacity \\
-M3 & RT-DETR-L & 640 & AdamW / 100 & Transformer, Hungarian, NMS-free \\
-M4 & Faster R-CNN R50-FPN~v2 & 640--800 & AdamW / 25 & Two-stage CNN reference family \\
-M5 & WBF Ensemble & --- & --- & Nested-OOF tuned box fusion~\cite{solovyev2021wbf} \\
+M0 (T1) & YOLO11s & 640 & 120 & Default Ultralytics baseline \\
+M1 (T1) & YOLO11s & 640 & 120 & Bundled domain-aware recipe \\
+M3 (T1) & RT-DETR-L & 640 & 60 & Transformer, Hungarian, NMS-free \\
+M4 (T1) & Faster R-CNN R50-v2 & 640--800 & 22 & Two-stage CNN reference \\
+\midrule
+M2 (T2) & YOLO11m & 640 & 120 & Capacity ablation vs.\ M1 \\
+M2b (T2) & YOLO11s & 800 & 120 & Resolution ablation vs.\ M1 \\
+M1\_rot (T2) & YOLO11s & 640 & 120 & Rotation ablation (\texttt{degrees=25}) \\
+\midrule
+M5 & WBF Ensemble & --- & --- & Nested-OOF box fusion~\cite{solovyev2021wbf} \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\subsection{Unified Evaluation Metric and Post-Processing}
-To eliminate subtle metric discrepancies between Ultralytics and Torchvision validators, every fold and model family exports raw low-threshold predictions (\texttt{conf=0.001}, \texttt{max\_det=100}) scored by a single \texttt{pycocotools} COCO evaluator~\cite{lin2014coco} against identical ground-truth JSON annotations. We report mean $\pm$ SD across the 5 folds and pooled out-of-fold (OOF) \textbf{mAP@0.5:0.95} (primary metric), mAP@0.50, mAP@0.75, and per-class AP, alongside precision, recall, F1, and a $(4+1)\times(4+1)$ IoU-matched ($\text{IoU}\ge0.50$) confusion matrix at the F1-optimal confidence threshold. WBF~\cite{solovyev2021wbf} fusion parameters (\texttt{iou\_thr}, \texttt{skip\_box\_thr}, \texttt{conf\_type}, weights) are tuned strictly on OOF mAP@0.5:0.95 and adopted for test inference only if they outperform the strongest single model.
+\subsection{Unified Evaluation and Pre-Registered Selection Rule}
+Every fold exports raw low-threshold predictions (\texttt{conf=0.001}, \texttt{max\_det=100}) scored by a single \texttt{pycocotools} evaluator~\cite{lin2014coco} against identical ground truth. We report 5-fold mean $\pm$ SD and pooled out-of-fold (OOF) \textbf{mAP@0.5:0.95} (primary metric), mAP@0.50, mAP@0.75, per-class AP, and F1-optimal precision, recall, and confusion matrix ($\mathrm{IoU}\ge0.50$). To avoid low-power fold-level ($n=5$) uncertainty estimates, pairwise model comparisons use an \textbf{image-level paired bootstrap} ($n=902$ pooled OOF images, $B=1{,}000$ resamples) with an automated self-check ($<10^{-4}$ vs.\ \texttt{pycocotools}) and exact fallback. Prior to executing Tier~1/2 runs, we committed \texttt{configs/selection\_rule.yaml}: select the highest-scoring YOLO11 model so Grad-CAM explains the submitted architecture; switch to a non-YOLO family only if it exceeds the best YOLO11 with 95\% bootstrap CI lower bound $>0$; and adopt nested 5-fold WBF~\cite{solovyev2021wbf} only if its 95\% CI lower bound over the selected single model is $>0$.
 
 \subsection{Detection-Specific Multi-Scale Grad-CAM}
-To satisfy true gradient-based explainability without detached wrappers or proxy box overlays, we implement Grad-CAM~\cite{selvaraju2017gradcam} directly on the trained PyTorch YOLO11 \texttt{DetectionModel}. Forward hooks are attached dynamically to the three multi-scale neck feature maps feeding the \texttt{Detect} head: P3 (stride~8), P4 (stride~16), and P5 (stride~32). For a target detection $(b, c)$, we identify the responsible pre-NMS anchor/grid cell $i^*$ (highest score-weighted IoU overlap with $b$) at scale $s^*$ and grid position $(u^*,v^*)$, then backpropagate the \emph{pre-sigmoid} class logit $y_{i^*}^c$ from the classification branch \texttt{cv3[$s^*$]} to avoid sigmoid gradient saturation:
+To satisfy gradient-based explainability without detached wrappers or proxy box overlays, we implement Grad-CAM~\cite{selvaraju2017gradcam} directly on the PyTorch YOLO11 \texttt{DetectionModel}. Forward hooks attach dynamically to neck feature maps P3 (stride~8), P4 (stride~16), and P5 (stride~32). For target detection $(b,c)$, we match the responsible pre-NMS anchor/grid cell $i^*$ at scale $s^*$ and grid position $(u^*,v^*)$, and backpropagate the \emph{pre-sigmoid} logit $y_{i^*}^c$ from classification branch \texttt{cv3[$s^*$]}:
 \begin{equation}
 \alpha_k^c = \frac{1}{H_{s^*} W_{s^*}} \sum_{u,v} \frac{\partial y_{i^*}^c}{\partial A_{k,u,v}^{(s^*)}}, \qquad
 L_{\text{Grad-CAM}}^c = \mathrm{ReLU}\!\left(\sum_k \alpha_k^c A_k^{(s^*)}\right).
 \label{eq:gradcam}
 \end{equation}
-Heatmaps are upsampled bilinearly, un-letterboxed precisely back to $640\times480$ coordinates, and normalised to $[0,1]$. We additionally compare pre-sigmoid versus post-sigmoid gradients, measure \emph{Energy-in-Box} ($\sum_{(x,y)\in b} L / \sum L$), \emph{Pointing Game} accuracy, head weight-randomisation sanity checks (Spearman~$\rho$)~\cite{adebayo2018sanity}, and progressive pixel-deletion faithfulness curves comparing top-Grad-CAM masking against random masking.
+Heatmaps are un-letterboxed back to $640\times480$ and normalised to $[0,1]$. Reliability is assessed via \emph{Energy-in-Box}, \emph{Pointing Game}~\cite{zhang2018topdown}, \texttt{cv3} weight-randomisation sanity checks (Spearman~$\rho$, probing the fixed trained anchor cell to avoid scale-shift artefacts)~\cite{adebayo2018sanity}, pre- versus post-sigmoid gradient-norm comparison, and 4-class averaged deletion faithfulness curves.
 
 \section{Results}
 \subsection{Quantitative Benchmark and Model Selection}
-Table~\ref{tab:results} reports 5-fold mean $\pm$ SD and pooled OOF validation performance across all evaluated configurations. \todo{Replace all TBD cells with exact verified metrics from \texttt{outputs/metrics/summary\_oof.csv} and \texttt{wbf\_ablation.csv}.}
+% RESULT_PENDING: Populate from outputs/metrics/summary_oof.csv, paired_bootstrap.csv, wbf_nested_oof.csv
+Table~\ref{tab:results} reports unified \texttt{pycocotools} pooled OOF validation performance across the benchmark matrix. [RESULT\_PENDING: insert exact Tier~1/2 metrics, bootstrap CIs, and nested WBF outcome.]
 
 \begin{table}[!t]
 \centering
-\caption{5-Fold Cross-Validation Detection Performance (Unified \texttt{pycocotools})}
+\caption{5-Fold Pooled OOF Detection Performance (Unified \texttt{pycocotools})}
 \label{tab:results}
 \resizebox{\columnwidth}{!}{%
 \begin{tabular}{lcccccc}
 \toprule
 \textbf{Model} & \textbf{mAP@50:95} & \textbf{mAP@50} & \textbf{mAP@75} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1} \\
 \midrule
-M0: YOLO11s baseline & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
-M1: YOLO11s domain-aug & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
-M2: YOLO11m @ 960px & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
-M3: RT-DETR-L @ 640px & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
-M4: Faster R-CNN R50 & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
+M0: YOLO11s baseline & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] \\
+M1: YOLO11s domain-aware & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] \\
+M3: RT-DETR-L @ 640px & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] \\
+M4: Faster R-CNN R50-v2 & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] \\
 \midrule
-M5: WBF Ensemble & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} & \todo{} \\
+M5: WBF (nested OOF) & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] & [TBD] \\
 \bottomrule
 \end{tabular}}
 \end{table}
 
-\begin{figure}[!t]
-\centering
-\fbox{\parbox{0.94\columnwidth}{\centering\vspace{1.4cm}\todo{Insert \texttt{benchmark\_comparison.png} from Stage 04}\vspace{1.4cm}}}
-\caption{Pooled OOF mAP@0.5:0.95 and mAP@0.5 comparison across all model families and WBF.}
-\label{fig:benchmark}
-\end{figure}
-
-\subsection{Class-Wise, Domain, and Clutter Analysis}
-Fig.~\ref{fig:cm} presents the IoU-matched confusion matrix for the winning detector, alongside slice-based performance by background domain (\texttt{metal\_tray}, \texttt{white\_matte}, \texttt{dark\_matte}) and scene clutter (1, 2, vs 4 instruments). \todo{Insert quantitative findings on Straight vs Curved Scissors confusion, 4-object degradation, and specular-glare FPs.}
-
-\begin{figure}[!t]
-\centering
-\fbox{\parbox{0.94\columnwidth}{\centering\vspace{1.5cm}\todo{Insert \texttt{confusion\_matrix.png} from Stage 04}\vspace{1.5cm}}}
-\caption{Confusion matrix (counts and row-normalised) at the F1-optimal threshold ($\text{IoU}\ge0.50$).}
-\label{fig:cm}
-\end{figure}
+\subsection{Class-Wise, Domain, and Clutter Error Analysis}
+% RESULT_PENDING: Populate from outputs/metrics/per_class_ap.csv, confusion_matrices_all_models.json, domain_clutter_breakdown.csv
+[RESULT\_PENDING: insert class-wise AP, confusion matrix figure (\texttt{confusion\_matrix.png}), domain/clutter slices, and qualitative TP/error examples (\texttt{detection\_examples\_tp\_errors.png}).]
 
 \subsection{Grad-CAM Visual Explanations and Quantitative Diagnostics}
-We evaluate 16 curated validation cases spanning high-confidence true positives across all four classes, straight-versus-curved scissor confusions, occluded 4-object scenes, tray-reflection false positives, missed detections, and cross-domain examples. Fig.~\ref{fig:gradcam} displays representative triplets (original image, predicted/GT boxes, and Grad-CAM overlay). \todo{Populate \texttt{gradcam\_panel\_tp.png}, \texttt{gradcam\_panel\_errors.png}, and \texttt{gradcam\_faithfulness.png} plus exact Energy-in-Box, Pointing Game, Spearman $\rho$ sanity check, and deletion AUC numbers from Stage 05.}
-
-\begin{figure*}[!t]
-\centering
-\fbox{\parbox{0.96\textwidth}{\centering\vspace{2.2cm}\todo{Insert combined Grad-CAM panels (\texttt{gradcam\_panel\_tp.png} / \texttt{gradcam\_panel\_errors.png}) from Stage 05}\vspace{2.2cm}}}
-\caption{Representative detection-specific Grad-CAM visualisations (Original $\mid$ Predicted+GT Bounding Boxes $\mid$ Grad-CAM Overlay from responsible neck scale P3--P5). \todo{Reference specific image IDs, EiB, and Pointing Game outcomes.}}
-\label{fig:gradcam}
-\end{figure*}
+% RESULT_PENDING: Populate from outputs/metrics/gradcam_metrics.csv and gradcam_sanity_faithfulness.json
+[RESULT\_PENDING: insert 16-case summary statistics (EiB, Pointing Game, Spearman~$\rho$ sanity check, deletion AUC) and representative triplet panels (\texttt{gradcam\_panel\_tp.png}, \texttt{gradcam\_panel\_errors.png}, \texttt{gradcam\_faithfulness.png}).]
 
 \section{Discussion}
-\subsection{Evidence-Based Findings vs. Hypotheses}
-\todo{Structure discussion explicitly separating (a) empirically observed results supported by 5-fold OOF metrics, confusion matrices, and Grad-CAM diagnostics from (b) plausible hypotheses requiring further controlled ablation (e.g., synthetic specular-glare augmentation, multi-label focal loss for Straight vs Curved Scissors).}
+\subsection{Evidence-Supported Findings}
+[RESULT\_PENDING: summarise only claims directly supported by unified 5-fold OOF metrics, image-level paired-bootstrap CIs, confusion matrices, and Grad-CAM diagnostics.]
 
-\subsection{Reliability and Limitations of Grad-CAM in Surgical Detection}
-Grad-CAM~\cite{selvaraju2017gradcam} provides a useful local attribution check rather than proof of causal reasoning or clinical trustworthiness. Four key limitations emerged in this study:
-\begin{enumerate}
-  \item \textbf{Spatial coarseness vs.\ thin geometry:} At strides 16--32 (P4/P5), heatmap cells span large portions of slender bistoury handles or forceps tips, limiting fine-grained attribution of blade curvature.
-  \item \textbf{Specular-reflection sensitivity:} Embossed metal-tray reflections can produce high gradients adjacent to or outside true instrument boundaries, especially in false-positive cases.
-  \item \textbf{Ensemble interpretability gap:} While WBF improves detection robustness by fusing predictions across models/folds, our Grad-CAM explains a single selected YOLO11 checkpoint rather than the fused ensemble decision.
-  \item \textbf{Correlation versus causation:} Even when deletion curves and sanity checks confirm weight sensitivity, saliency maps do not verify clinically safe failure boundaries under distribution shift.
-\end{enumerate}
+\subsection{Hypotheses Requiring Further Investigation}
+The following explanations remain plausible hypotheses pending targeted controlled experiments: (i) fine-grained straight-versus-curved scissor discrimination may benefit from higher-resolution crops or dedicated curvature-sensitive feature losses; (ii) synthetic specular-glare augmentation may reduce false positives on embossed metal trays; and (iii) class-conditional temperature scaling could improve confidence calibration across domains.
 
-\subsection{Dataset Biases, Practical Trade-offs, and Submission Thresholding}
-Two dataset biases merit attention before clinical extrapolation: (i) the training set contains zero 3-object scenes and only 23 4-object scenes, leaving high-clutter generalisation under-sampled; and (ii) all images are captured as $640\times480$ grayscale frames with a narrow set of tray backgrounds, limiting transfer to bloodied, draped, or multi-modal RGB surgical scenes. Finally, COCO mAP@0.5:0.95 rewards retaining low-confidence tail detections (\texttt{conf}$\ge0.001$) to avoid truncating the precision--recall curve, whereas practical operating-theatre alerts require calibrated higher thresholds (e.g., F1-optimal) to prevent alarm fatigue.
+\subsection{Reliability and Limitations of Grad-CAM}
+Grad-CAM~\cite{selvaraju2017gradcam} provides a local attribution diagnostic rather than proof of causal reasoning or clinical safety. Four structural limitations apply: (i) \textbf{spatial coarseness} at strides 16--32 (P4/P5) limits fine-grained attribution of slender bistoury blades or scissor curvature; (ii) \textbf{specular-reflection sensitivity} can concentrate gradients on bright tray artefacts adjacent to instruments; (iii) \textbf{ensemble interpretability gap}---when submitting a 5-fold or cross-family WBF ensemble, Grad-CAM explains single out-of-fold YOLO11 checkpoints rather than the fused prediction; and (iv) \textbf{correlation versus causation}, since saliency faithfulness does not certify safe behaviour under clinical distribution shift.
+
+\subsection{Dataset Biases and Practical Thresholding}
+Two dataset limitations constrain generalisation: (i) the training set contains zero 3-object scenes and only 23 4-object scenes, under-representing dense clutter; and (ii) all images are $640\times480$ grayscale frames from a narrow set of tray backgrounds, limiting transfer to bloodied or RGB operating-theatre views. Furthermore, COCO mAP rewards retaining low-confidence tail detections (\texttt{conf}$\ge0.001$), whereas clinical alerting requires calibrated operating thresholds (e.g., F1-optimal) to avoid alarm fatigue.
 
 \section{Conclusion and Future Work}
-This work delivered a reproducible, cross-family surgical instrument detection pipeline and rigorous detection-specific Grad-CAM audit evaluated under unified \texttt{pycocotools} 5-fold stratified CV. \todo{Summarise exact winning model, OOF mAP@0.5:0.95, Grad-CAM reliability takeaway, and validated 2,107-image test export.} Future work should investigate (i) oriented bounding boxes (OBB) or instance segmentation to separate diagonally overlapping instruments without background-heavy axis-aligned boxes, (ii) targeted synthetic glare and high-clutter copy-paste data generation, (iii) cross-attention/query-attribution visualisations tailored to RT-DETR alongside Grad-CAM++, and (iv) conformal risk control for calibrated clinical alerting.
+This work established a reproducible, single-source-of-truth cross-family detection pipeline and pre-registered evaluation protocol with detection-specific multi-scale Grad-CAM auditing. [RESULT\_PENDING: insert final winning model, OOF mAP@0.5:0.95, Grad-CAM reliability takeaway, and verified 2,107-image submission status.] Future work should explore oriented bounding boxes~\cite{ding2019roitransformer} or instance segmentation for diagonally overlapping instruments, detector-specific perturbation attribution (D-RISE~\cite{petsiuk2021drise}), and calibrated conformal risk control for clinical deployment.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}

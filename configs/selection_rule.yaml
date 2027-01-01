@@ -1,0 +1,38 @@
+# Pre-registered model selection, Grad-CAM alignment, and go/no-go rules.
+# Committed BEFORE executing Tier 1 / Tier 2 Kaggle training runs.
+
+primary_metric: mAP50_95_oof
+evaluator: pycocotools
+max_det: 100
+n_train_images: 902
+n_test_images: 2107
+
+bootstrap:
+  unit: image
+  n_images: 902
+  n_boot: 1000
+  seed: 42
+  ci_level: 0.95
+  self_check_tol: 0.0001
+  fallback_n_boot: 200
+
+submission_and_gradcam_rule:
+  primary_family: yolo11
+  yolo_candidates:
+    - m0_yolo11s_baseline
+    - m1_yolo11s_tight_aug
+    - m2_yolo11m_640
+    - m2b_yolo11s_800
+    - m1_rot_ablation
+  non_yolo_candidates:
+    - m3_rtdetr_l_640
+    - m4_fasterrcnn_r50fpnv2
+  switch_to_non_yolo_if: "non_yolo beats best_yolo11 on mAP50_95_oof with 95% image-level paired-bootstrap CI lower bound > 0"
+  adopt_wbf_if: "nested 5-fold OOF WBF beats selected best single model with 95% image-level paired-bootstrap CI lower bound > 0"
+  limitation_note: "When submitting a 5-fold or cross-family WBF ensemble, Grad-CAM explains single out-of-fold YOLO11 checkpoints rather than the fused ensemble decision."
+
+go_no_go_gates:
+  gate_1_post_smoke:
+    description: "Proceed to Tier 1 only if Smoke A (quoted pip install, resolved Albumentations transforms, args.yaml, gzipped test preds, mid-fold kill/resume integrity, export validation) and Benchmark (1-GPU vs 2-GPU 3-epoch timing) both pass."
+  gate_2_post_tier1:
+    description: "Verify a valid 2,107-image submission JSON and Grad-CAM audit from Tier 1 first; execute Tier 2 only if weekly Kaggle GPU quota and deadline allow."

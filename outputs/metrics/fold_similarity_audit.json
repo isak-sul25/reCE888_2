@@ -1,0 +1,16 @@
+{
+  "within_fold_nn_mean": 0.16614731557381704,
+  "within_fold_nn_median": 0.11234628852191242,
+  "cross_fold_nn_mean": 0.08193839446624371,
+  "cross_fold_nn_median": 0.06798316443489344,
+  "n_images": 902,
+  "feature_cols": [
+    "mean",
+    "std",
+    "border_mean",
+    "border_std",
+    "frac_dark",
+    "frac_bright",
+    "edge_density"
+  ]
+}

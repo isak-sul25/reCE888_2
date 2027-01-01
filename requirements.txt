@@ -1,7 +1,7 @@
 # Core deep learning & object detection
 torch>=2.2.0
 torchvision>=0.17.0
-ultralytics>=8.3.0
+ultralytics==8.4.266
 
 # Evaluation & ensembling
 pycocotools>=2.0.7

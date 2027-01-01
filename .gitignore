@@ -2,6 +2,7 @@
 CE888-data-resit/
 CE888-data-resit.zip
 data/
+partial/
 *.zip
 *.tar
 *.tar.gz
@@ -13,6 +14,7 @@ data/
 *.engine
 *.safetensors
 runs/
+runs_tmp/
 checkpoints/
 wandb/
 mlruns/
@@ -24,6 +26,13 @@ oof_raw/
 test_raw/
 coco_cache/
 yolo_folds/
+outputs/**/*.json.gz
+outputs/**/oof_preds/
+outputs/**/test_preds/
+outputs/**/weights/
+outputs/**/runs_tmp/
+outputs/**/logs/
+outputs/pipeline_run/
 
 # Python / Jupyter / IDE
 __pycache__/
@@ -60,3 +69,7 @@ report/*.vrb
 !outputs/metrics/
 !outputs/figures/
 !outputs/submission/
+!outputs/legacy_run1/
+!outputs/legacy_run1/README.md
+!outputs/legacy_run1/curves/
+!outputs/legacy_run1/metrics/

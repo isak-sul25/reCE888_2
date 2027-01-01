@@ -172,11 +172,14 @@ class YOLODetectionGradCAM:
         imgsz: int = 640,
         layer_name: Optional[str] = None,
         use_logit: bool = True,
+        force_anchor: Optional[Tuple[int, int, int]] = None,
     ) -> Dict[str, object]:
         """Compute Grad-CAM heatmap for a specific (box, class) prediction.
 
         If `layer_name` is None, automatically selects the scale (P3/P4/P5)
         responsible for the matched anchor i*.
+        If `force_anchor`=(scale_idx, row_y, col_x) is given, skips anchor
+        matching so randomized-weight sanity checks always probe the exact same cell.
         """
         self.model.zero_grad(set_to_none=True)
         self._activations.clear()
@@ -198,9 +201,15 @@ class YOLODetectionGradCAM:
             outputs = self.model(x)
             raw_preds = outputs[0] if isinstance(outputs, (list, tuple)) else outputs
             scale_shapes = [tuple(self._activations[n].shape[-2:]) for n in self.scale_names]
-            anchor_idx, scale_idx, row_y, col_x, matched_prob = self._match_anchor(
-                raw_preds, scale_shapes, box_lb, int(target_class)
-            )
+            if force_anchor is not None:
+                scale_idx, row_y, col_x = (int(force_anchor[0]), int(force_anchor[1]), int(force_anchor[2]))
+                offset = sum(h * w for h, w in scale_shapes[:scale_idx])
+                anchor_idx = offset + row_y * scale_shapes[scale_idx][1] + col_x
+                matched_prob = float(raw_preds[0, 4 + int(target_class), anchor_idx].detach().cpu().item())
+            else:
+                anchor_idx, scale_idx, row_y, col_x, matched_prob = self._match_anchor(
+                    raw_preds, scale_shapes, box_lb, int(target_class)
+                )
             chosen_layer = layer_name or self.scale_names[scale_idx]
 
             # Detection-specific scalar target: pre-sigmoid logit y^c_{i*} (avoids saturation)
@@ -233,6 +242,7 @@ class YOLODetectionGradCAM:
             "cam": cam_orig,
             "img_rgb": img_rgb,
             "layer": chosen_layer,
+            "scale_idx": int(scale_idx),
             "responsible_scale": self.scale_names[scale_idx],
             "anchor_idx": anchor_idx,
             "grid_xy": (int(col_x), int(row_y)),
@@ -378,7 +388,12 @@ def head_randomization_sanity_check(
                 m.reset_parameters()
 
     rand_res = exp_trained.explain(
-        img_path, target_box_xyxy_norm, target_class, imgsz=imgsz, layer_name=trained_res["layer"]
+        img_path,
+        target_box_xyxy_norm,
+        target_class,
+        imgsz=imgsz,
+        layer_name=trained_res["layer"],
+        force_anchor=(int(trained_res["scale_idx"]), int(trained_res["grid_xy"][1]), int(trained_res["grid_xy"][0])),
     )
     cam_rand = rand_res["cam"]
     exp_trained.close()

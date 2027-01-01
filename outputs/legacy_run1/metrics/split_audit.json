@@ -1,0 +1,22 @@
+{
+  "n_train": 902,
+  "n_test": 2107,
+  "n_folds": 5,
+  "train_near_dup_pairs": 1924,
+  "train_test_near_dups_phash": 1327,
+  "test_exact_dup_groups": [
+    [
+      "2houhbh0g8",
+      "hkl16hfqbn"
+    ],
+    [
+      "de5zk5no0j",
+      "z5nuumqkuf"
+    ]
+  ],
+  "domain_counts": {
+    "metal_tray": 630,
+    "dark_matte": 228,
+    "white_matte": 44
+  }
+}

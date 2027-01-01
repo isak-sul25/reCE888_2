@@ -1,17 +1,20 @@
-"""Unified pycocotools evaluator, operating-point P/R/F1, class AP, and confusion matrix."""
+"""Unified pycocotools evaluator, operating-point P/R/F1, PR curves, confusion matrix,
+and exact image-level paired bootstrap for COCO mAP@0.5:0.95.
+"""
 
 from __future__ import annotations
 
 import contextlib
 import io
 import json
+import time
+import warnings
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
-import pandas as pd
 
-from . import CLASS_NAMES, IMG_HEIGHT, IMG_WIDTH, NUM_CLASSES
+from . import CLASS_NAMES, NUM_CLASSES
 
 
 def compute_iou_matrix(boxes_a: np.ndarray, boxes_b: np.ndarray) -> np.ndarray:
@@ -68,6 +71,26 @@ def predictions_to_coco_dets(
     return dets
 
 
+def _run_coco_eval(coco_gt_path: str | Path, preds_by_stem: Dict[str, List[dict]], min_score: float = 0.0, max_det: int = 100):
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
+    with open(coco_gt_path, "r", encoding="utf-8") as f:
+        gt_dict = json.load(f)
+    dets = predictions_to_coco_dets(preds_by_stem, gt_dict, min_score=min_score, max_det=max_det)
+    with contextlib.redirect_stdout(io.StringIO()):
+        coco_gt = COCO(str(coco_gt_path))
+        if len(dets) == 0:
+            return coco_gt, None, 0
+        coco_dt = coco_gt.loadRes(dets)
+        ev = COCOeval(coco_gt, coco_dt, iouType="bbox")
+        ev.params.maxDets = [1, 10, max_det]
+        ev.evaluate()
+        ev.accumulate()
+        ev.summarize()
+    return coco_gt, ev, len(dets)
+
+
 def evaluate_coco(
     coco_gt_path: str | Path,
     preds_by_stem: Dict[str, List[dict]],
@@ -75,37 +98,26 @@ def evaluate_coco(
     max_det: int = 100,
 ) -> Dict[str, object]:
     """Run official pycocotools evaluation and return overall + per-class AP metrics."""
-    from pycocotools.coco import COCO
-    from pycocotools.cocoeval import COCOeval
-
-    with open(coco_gt_path, "r", encoding="utf-8") as f:
-        gt_dict = json.load(f)
-
-    dets = predictions_to_coco_dets(preds_by_stem, gt_dict, min_score=min_score, max_det=max_det)
-    with contextlib.redirect_stdout(io.StringIO()):
-        coco_gt = COCO(str(coco_gt_path))
-        if len(dets) == 0:
-            return {
-                "mAP50_95": 0.0,
-                "mAP50": 0.0,
-                "mAP75": 0.0,
-                "mAP_small": -1.0,
-                "mAP_medium": -1.0,
-                "mAP_large": -1.0,
-                "per_class_ap50_95": {str(c): 0.0 for c in range(NUM_CLASSES)},
-                "per_class_ap50": {str(c): 0.0 for c in range(NUM_CLASSES)},
-                "n_dets": 0,
-            }
-        coco_dt = coco_gt.loadRes(dets)
-        ev = COCOeval(coco_gt, coco_dt, iouType="bbox")
-        ev.params.maxDets = [1, 10, max_det]
-        ev.evaluate()
-        ev.accumulate()
-        ev.summarize()
+    _, ev, n_dets = _run_coco_eval(coco_gt_path, preds_by_stem, min_score=min_score, max_det=max_det)
+    if ev is None:
+        return {
+            "mAP50_95": 0.0,
+            "mAP50": 0.0,
+            "mAP75": 0.0,
+            "mAP_small": -1.0,
+            "mAP_medium": -1.0,
+            "mAP_large": -1.0,
+            "AR100": 0.0,
+            "per_class_ap50_95": {str(c): 0.0 for c in range(NUM_CLASSES)},
+            "per_class_ap50": {str(c): 0.0 for c in range(NUM_CLASSES)},
+            "per_class_ap75": {str(c): 0.0 for c in range(NUM_CLASSES)},
+            "n_dets": 0,
+        }
 
     precisions = ev.eval["precision"]  # shape: [T, R, K, A, M]
-    per_class_ap = {}
-    per_class_ap50 = {}
+    iou_thrs = list(np.round(ev.params.iouThrs, 2))
+    idx_75 = iou_thrs.index(0.75) if 0.75 in iou_thrs else 5
+    per_class_ap, per_class_ap50, per_class_ap75 = {}, {}, {}
     for k_idx, cat_id in enumerate(ev.params.catIds):
         p_all = precisions[:, :, k_idx, 0, -1]
         p_all = p_all[p_all > -1]
@@ -113,6 +125,9 @@ def evaluate_coco(
         p_50 = precisions[0, :, k_idx, 0, -1]
         p_50 = p_50[p_50 > -1]
         per_class_ap50[str(int(cat_id))] = float(np.mean(p_50)) if p_50.size else 0.0
+        p_75 = precisions[idx_75, :, k_idx, 0, -1]
+        p_75 = p_75[p_75 > -1]
+        per_class_ap75[str(int(cat_id))] = float(np.mean(p_75)) if p_75.size else 0.0
 
     stats = ev.stats
     return {
@@ -125,8 +140,29 @@ def evaluate_coco(
         "AR100": float(stats[8]),
         "per_class_ap50_95": per_class_ap,
         "per_class_ap50": per_class_ap50,
-        "n_dets": len(dets),
+        "per_class_ap75": per_class_ap75,
+        "n_dets": n_dets,
     }
+
+
+def extract_pr_curves(
+    coco_gt_path: str | Path,
+    preds_by_stem: Dict[str, List[dict]],
+    max_det: int = 100,
+) -> Dict[str, object]:
+    """Extract 101-point COCO precision-recall curves per class at IoU=0.50 and IoU=0.75."""
+    _, ev, _ = _run_coco_eval(coco_gt_path, preds_by_stem, min_score=0.0, max_det=max_det)
+    rec = [float(x) for x in np.linspace(0.0, 1.0, 101)]
+    if ev is None:
+        return {"recall": rec, "iou50": {}, "iou75": {}}
+    precisions = ev.eval["precision"]
+    iou_thrs = list(np.round(ev.params.iouThrs, 2))
+    idx_75 = iou_thrs.index(0.75) if 0.75 in iou_thrs else 5
+    iou50, iou75 = {}, {}
+    for k_idx, cat_id in enumerate(ev.params.catIds):
+        iou50[str(int(cat_id))] = [float(x) for x in precisions[0, :, k_idx, 0, -1]]
+        iou75[str(int(cat_id))] = [float(x) for x in precisions[idx_75, :, k_idx, 0, -1]]
+    return {"recall": rec, "iou50": iou50, "iou75": iou75}
 
 
 def _coco_gt_by_stem(coco_gt_dict: dict) -> Dict[str, List[dict]]:
@@ -155,10 +191,7 @@ def compute_prf_and_confusion(
     conf_thr: float = 0.25,
     iou_thr: float = 0.5,
 ) -> Dict[str, object]:
-    """Greedy IoU>=iou_thr matching producing overall/per-class P/R/F1 & (K+1)x(K+1) confusion matrix.
-
-    Rows = Ground Truth (0..3, 4=Background/FP), Cols = Predicted (0..3, 4=Background/FN).
-    """
+    """Greedy IoU>=iou_thr matching producing overall/per-class P/R/F1 & (K+1)x(K+1) confusion matrix."""
     with open(coco_gt_path, "r", encoding="utf-8") as f:
         gt_dict = json.load(f)
     gt_by_stem = _coco_gt_by_stem(gt_dict)
@@ -172,7 +205,11 @@ def compute_prf_and_confusion(
         preds = [p for p in preds_by_stem.get(stem, []) if float(p["score"]) >= conf_thr]
         preds.sort(key=lambda p: float(p["score"]), reverse=True)
 
-        gt_boxes = np.array([[g["x1"], g["y1"], g["x2"], g["y2"]] for g in gt_list], dtype=np.float32) if gt_list else np.zeros((0, 4))
+        gt_boxes = (
+            np.array([[g["x1"], g["y1"], g["x2"], g["y2"]] for g in gt_list], dtype=np.float32)
+            if gt_list
+            else np.zeros((0, 4), dtype=np.float32)
+        )
         gt_cls = [int(g["class"]) for g in gt_list]
         matched_gt = set()
 
@@ -198,13 +235,13 @@ def compute_prf_and_confusion(
                     fp_class[pc] += 1
                     fn_class[gc] += 1
             else:
-                cm[NUM_CLASSES, pc] += 1  # Background FP
+                cm[NUM_CLASSES, pc] += 1
                 fp_class[pc] += 1
 
         for gi in range(len(gt_boxes)):
             if gi not in matched_gt:
                 gc = gt_cls[gi]
-                cm[gc, NUM_CLASSES] += 1  # Missed GT (FN)
+                cm[gc, NUM_CLASSES] += 1
                 fn_class[gc] += 1
 
     tp, fp, fn = int(tp_class.sum()), int(fp_class.sum()), int(fn_class.sum())
@@ -218,6 +255,7 @@ def compute_prf_and_confusion(
         cr = tp_class[c] / max(1, tp_class[c] + fn_class[c])
         cf1 = 2 * cp * cr / max(1e-9, cp + cr)
         per_class[CLASS_NAMES[c]] = {
+            "class_id": c,
             "precision": float(cp),
             "recall": float(cr),
             "f1": float(cf1),
@@ -256,26 +294,296 @@ def find_optimal_conf_f1(
     return best_thr, best_res
 
 
+# ---------------------------------------------------------------------------
+# Fast exact image-level paired bootstrap for COCO mAP@0.5:0.95
+# ---------------------------------------------------------------------------
+
+def build_sorted_cat_tables_from_eval(ev, max_det: int = 100) -> List[dict]:
+    """Extract per-category pre-matched, score-sorted tables from a COCOeval instance.
+
+    Filters strictly to areaRng='all' (areaRng[0] == [0, 1e10]) and maxDet=max_det.
+    Handles images with zero detections or zero ground truth for any category.
+    """
+    img_ids = list(ev.params.imgIds)
+    cat_ids = list(ev.params.catIds)
+    n_imgs = len(img_ids)
+    id_to_pos = {iid: pos for pos, iid in enumerate(img_ids)}
+    n_iou = len(ev.params.iouThrs)
+    n_areas = len(ev.params.areaRng)
+    all_area_rng = tuple(ev.params.areaRng[0])
+
+    # COCOeval.evalImgs layout: cat_idx * (n_areas * n_imgs) + area_idx * n_imgs + img_idx
+    tables: List[dict] = []
+    for k_idx, cat_id in enumerate(cat_ids):
+        n_gt = np.zeros(n_imgs, dtype=np.float64)
+        scores_parts: List[np.ndarray] = []
+        img_pos_parts: List[np.ndarray] = []
+        tp_parts: List[np.ndarray] = []
+        fp_parts: List[np.ndarray] = []
+
+        base = k_idx * n_areas * n_imgs  # area_idx == 0 is 'all'
+        for i_idx in range(n_imgs):
+            entry = ev.evalImgs[base + i_idx]
+            if entry is None:
+                continue
+            if tuple(entry["aRng"]) != all_area_rng:
+                continue
+            pos = id_to_pos[entry["image_id"]]
+            gt_ign = np.asarray(entry["gtIgnore"], dtype=bool)
+            n_gt[pos] = float(np.sum(~gt_ign))
+
+            dt_scores = np.asarray(entry["dtScores"], dtype=np.float64)
+            if dt_scores.size == 0:
+                continue
+            # Truncate to max_det (COCOeval orders dtScores descending per image)
+            if dt_scores.size > max_det:
+                dt_scores = dt_scores[:max_det]
+            n_d = dt_scores.size
+            dt_matches = np.asarray(entry["dtMatches"], dtype=np.float64)[:, :n_d]
+            dt_ignore = np.asarray(entry["dtIgnore"], dtype=bool)[:, :n_d]
+
+            valid = ~dt_ignore
+            tp = (dt_matches > 0) & valid
+            fp = (dt_matches == 0) & valid
+
+            scores_parts.append(dt_scores)
+            img_pos_parts.append(np.full(n_d, pos, dtype=np.int32))
+            tp_parts.append(tp.astype(np.float64))
+            fp_parts.append(fp.astype(np.float64))
+
+        if scores_parts:
+            scores = np.concatenate(scores_parts)
+            img_pos = np.concatenate(img_pos_parts)
+            tp_mat = np.concatenate(tp_parts, axis=1)  # (T, D)
+            fp_mat = np.concatenate(fp_parts, axis=1)  # (T, D)
+            order = np.argsort(-scores, kind="mergesort")
+            img_pos = img_pos[order]
+            tp_mat = tp_mat[:, order]
+            fp_mat = fp_mat[:, order]
+        else:
+            img_pos = np.zeros((0,), dtype=np.int32)
+            tp_mat = np.zeros((n_iou, 0), dtype=np.float64)
+            fp_mat = np.zeros((n_iou, 0), dtype=np.float64)
+
+        tables.append(
+            {
+                "cat_id": int(cat_id),
+                "n_gt": n_gt,
+                "img_pos": img_pos,
+                "tp": tp_mat,  # (T, D)
+                "fp": fp_mat,  # (T, D)
+                "n_iou": n_iou,
+            }
+        )
+    return tables
+
+
+def compute_coco_ap_from_sorted(cat_tables: Sequence[dict], img_weights: np.ndarray) -> float:
+    """Compute exact 101-point COCO mAP@0.5:0.95 from pre-matched sorted tables & image weights."""
+    rec_thrs = np.linspace(0.0, 1.0, 101)
+    eps = np.finfo(float).eps
+    per_cat_aps: List[float] = []
+
+    for tbl in cat_tables:
+        tot_gt = float(np.dot(tbl["n_gt"], img_weights))
+        if tot_gt <= 0.0:
+            continue
+        n_iou = int(tbl["n_iou"])
+        img_pos = tbl["img_pos"]
+        if img_pos.size == 0:
+            per_cat_aps.append(0.0)
+            continue
+
+        dw = img_weights[img_pos]  # (D,)
+        tp_cum = np.cumsum(tbl["tp"] * dw[None, :], axis=1)
+        fp_cum = np.cumsum(tbl["fp"] * dw[None, :], axis=1)
+        rc = tp_cum / tot_gt
+        pr = tp_cum / (tp_cum + fp_cum + eps)
+
+        # Monotonic precision envelope (right-to-left cumulative max)
+        pr = np.maximum.accumulate(pr[:, ::-1], axis=1)[:, ::-1]
+
+        t_aps = np.zeros(n_iou, dtype=np.float64)
+        for t in range(n_iou):
+            inds = np.searchsorted(rc[t], rec_thrs, side="left")
+            valid_inds = inds < pr.shape[1]
+            q = np.zeros(101, dtype=np.float64)
+            q[valid_inds] = pr[t, inds[valid_inds]]
+            t_aps[t] = float(q.mean())
+        per_cat_aps.append(float(t_aps.mean()))
+
+    return float(np.mean(per_cat_aps)) if per_cat_aps else 0.0
+
+
+def _fallback_pycocotools_bootstrap(
+    coco_gt_dict: dict,
+    preds_a: Dict[str, List[dict]],
+    preds_b: Dict[str, List[dict]],
+    n_boot: int,
+    seed: int,
+    max_det: int,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Exact fallback resampling COCO image IDs and calling pycocotools per replicate."""
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
+    images = coco_gt_dict["images"]
+    n_imgs = len(images)
+    anns_by_img: Dict[int, List[dict]] = {im["id"]: [] for im in images}
+    for a in coco_gt_dict["annotations"]:
+        anns_by_img[a["image_id"]].append(a)
+    stem_by_id = {im["id"]: Path(im["file_name"]).stem for im in images}
+
+    def _eval_sample(sample_indices: np.ndarray, preds: Dict[str, List[dict]]) -> float:
+        new_imgs, new_anns, new_dets = [], [], []
+        ann_id = 1
+        for new_id, idx in enumerate(sample_indices, start=1):
+            im = images[int(idx)]
+            orig_id = im["id"]
+            stem = stem_by_id[orig_id]
+            w, h = float(im["width"]), float(im["height"])
+            new_im = dict(im)
+            new_im["id"] = new_id
+            new_imgs.append(new_im)
+            for a in anns_by_img[orig_id]:
+                na = dict(a)
+                na["id"] = ann_id
+                na["image_id"] = new_id
+                new_anns.append(na)
+                ann_id += 1
+            items = sorted(preds.get(stem, []), key=lambda p: float(p["score"]), reverse=True)[:max_det]
+            for p in items:
+                x1 = float(np.clip(p["x1"], 0.0, 1.0)) * w
+                y1 = float(np.clip(p["y1"], 0.0, 1.0)) * h
+                x2 = float(np.clip(p["x2"], 0.0, 1.0)) * w
+                y2 = float(np.clip(p["y2"], 0.0, 1.0)) * h
+                if x2 > x1 and y2 > y1:
+                    new_dets.append(
+                        {"image_id": new_id, "category_id": int(p["class"]), "bbox": [x1, y1, x2 - x1, y2 - y1], "score": float(p["score"])}
+                    )
+        with contextlib.redirect_stdout(io.StringIO()):
+            cgt = COCO()
+            cgt.dataset = {"images": new_imgs, "annotations": new_anns, "categories": coco_gt_dict["categories"]}
+            cgt.createIndex()
+            if not new_dets:
+                return 0.0
+            cdt = cgt.loadRes(new_dets)
+            ev = COCOeval(cgt, cdt, iouType="bbox")
+            ev.params.maxDets = [1, 10, max_det]
+            ev.evaluate()
+            ev.accumulate()
+            ev.summarize()
+        return float(ev.stats[0])
+
+    rng = np.random.RandomState(seed)
+    boot_a = np.zeros(n_boot, dtype=np.float64)
+    boot_b = np.zeros(n_boot, dtype=np.float64)
+    for b in range(n_boot):
+        s_idx = rng.randint(0, n_imgs, size=n_imgs)
+        boot_a[b] = _eval_sample(s_idx, preds_a)
+        boot_b[b] = _eval_sample(s_idx, preds_b)
+    return boot_a, boot_b
+
+
+def paired_bootstrap_map_images(
+    coco_gt_path: str | Path,
+    preds_a: Dict[str, List[dict]],
+    preds_b: Dict[str, List[dict]],
+    n_boot: int = 1000,
+    seed: int = 42,
+    max_det: int = 100,
+    tol: float = 1e-4,
+    fallback_n_boot: int = 200,
+) -> Dict[str, object]:
+    """Image-level paired bootstrap for ΔmAP@0.5:0.95 (B - A) over pooled OOF images.
+
+    Self-checks the fast pre-matched evaluator against official pycocotools on the
+    real data (unit weights); falls back automatically if |diff| >= tol.
+    """
+    t0 = time.perf_counter()
+    with open(coco_gt_path, "r", encoding="utf-8") as f:
+        coco_gt_dict = json.load(f)
+
+    _, ev_a, _ = _run_coco_eval(coco_gt_path, preds_a, min_score=0.0, max_det=max_det)
+    _, ev_b, _ = _run_coco_eval(coco_gt_path, preds_b, min_score=0.0, max_det=max_det)
+    map_a = float(ev_a.stats[0]) if ev_a is not None else 0.0
+    map_b = float(ev_b.stats[0]) if ev_b is not None else 0.0
+
+    n_imgs = len(coco_gt_dict["images"])
+    ones = np.ones(n_imgs, dtype=np.float64)
+
+    use_fast = ev_a is not None and ev_b is not None
+    diff_chk_a = 0.0
+    diff_chk_b = 0.0
+    tables_a = tables_b = None
+
+    if use_fast:
+        tables_a = build_sorted_cat_tables_from_eval(ev_a, max_det=max_det)
+        tables_b = build_sorted_cat_tables_from_eval(ev_b, max_det=max_det)
+        fast_a = compute_coco_ap_from_sorted(tables_a, ones)
+        fast_b = compute_coco_ap_from_sorted(tables_b, ones)
+        diff_chk_a = abs(fast_a - map_a)
+        diff_chk_b = abs(fast_b - map_b)
+        if diff_chk_a >= tol or diff_chk_b >= tol:
+            warnings.warn(
+                f"Fast bootstrap self-check failed (diff_a={diff_chk_a:.2e}, diff_b={diff_chk_b:.2e} >= {tol}); "
+                f"falling back to pycocotools recomputation with n_boot={fallback_n_boot}."
+            )
+            use_fast = False
+
+    if use_fast and tables_a is not None and tables_b is not None:
+        rng = np.random.RandomState(seed)
+        boot_a = np.zeros(n_boot, dtype=np.float64)
+        boot_b = np.zeros(n_boot, dtype=np.float64)
+        for b in range(n_boot):
+            idx = rng.randint(0, n_imgs, size=n_imgs)
+            w = np.bincount(idx, minlength=n_imgs).astype(np.float64)
+            boot_a[b] = compute_coco_ap_from_sorted(tables_a, w)
+            boot_b[b] = compute_coco_ap_from_sorted(tables_b, w)
+        method = "fast_prematched"
+        actual_boot = n_boot
+    else:
+        actual_boot = fallback_n_boot
+        boot_a, boot_b = _fallback_pycocotools_bootstrap(
+            coco_gt_dict, preds_a, preds_b, n_boot=actual_boot, seed=seed, max_det=max_det
+        )
+        method = "pycocotools_fallback"
+
+    diffs = boot_b - boot_a
+    elapsed = time.perf_counter() - t0
+    return {
+        "map_a": map_a,
+        "map_b": map_b,
+        "mean_diff": float(np.mean(diffs)),
+        "std_diff": float(np.std(diffs, ddof=1)) if actual_boot > 1 else 0.0,
+        "ci95_low": float(np.percentile(diffs, 2.5)),
+        "ci95_high": float(np.percentile(diffs, 97.5)),
+        "p_b_gt_a": float(np.mean(diffs > 0.0)),
+        "n_boot": int(actual_boot),
+        "n_images": int(n_imgs),
+        "elapsed_sec": round(float(elapsed), 3),
+        "self_check_diff_a": float(diff_chk_a),
+        "self_check_diff_b": float(diff_chk_b),
+        "method": method,
+    }
+
+
 def paired_bootstrap_map(
     fold_scores_a: List[float],
     fold_scores_b: List[float],
     n_boot: int = 10000,
     seed: int = 42,
 ) -> Dict[str, float]:
-    """Quick paired summary delta between two models evaluated on identical CV folds."""
+    """Legacy fold-level bootstrap kept for compatibility; use paired_bootstrap_map_images instead."""
     a = np.asarray(fold_scores_a, dtype=float)
     b = np.asarray(fold_scores_b, dtype=float)
     diff = b - a
     rng = np.random.RandomState(seed)
-    means = []
-    for _ in range(n_boot):
-        idx = rng.randint(0, len(diff), size=len(diff))
-        means.append(float(np.mean(diff[idx])))
-    means_arr = np.asarray(means)
+    means = np.array([float(np.mean(diff[rng.randint(0, len(diff), size=len(diff))])) for _ in range(n_boot)])
     return {
         "mean_diff": float(np.mean(diff)),
         "std_diff": float(np.std(diff, ddof=1)) if len(diff) > 1 else 0.0,
-        "ci95_low": float(np.percentile(means_arr, 2.5)),
-        "ci95_high": float(np.percentile(means_arr, 97.5)),
-        "p_b_gt_a": float(np.mean(means_arr > 0)),
+        "ci95_low": float(np.percentile(means, 2.5)),
+        "ci95_high": float(np.percentile(means, 97.5)),
+        "p_b_gt_a": float(np.mean(means > 0)),
     }

@@ -1,0 +1,50 @@
+# M2: Pure capacity ablation — YOLO11m @ 640px with identical tight_aug recipe (Tier 2)
+id: m2_yolo11m_640
+tier: 2
+family: ultralytics
+arch: yolo
+description: "YOLO11m @ 640px (capacity ablation vs M1 with identical domain-aware recipe)"
+model: yolo11m.pt
+seed: 42
+
+training:
+  imgsz: 640
+  epochs: 120
+  patience: 25
+  batch: 16
+  optimizer: auto
+  cos_lr: true
+  deterministic: false
+  amp: true
+  workers: 2
+  cache: ram
+  pretrained: true
+  close_mosaic: 20
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.5
+  fliplr: 0.5
+  mosaic: 0.6
+  mixup: 0.0
+  copy_paste: 0.0
+  albumentations: true
+  albumentations_spec:
+    clahe_p: 0.25
+    clahe_clip_limit: 2.0
+    brightness_contrast_p: 0.4
+    brightness_limit: 0.25
+    contrast_limit: 0.25
+    gamma_p: 0.3
+    gauss_noise_p: 0.2
+    median_blur_p: 0.1
+
+inference:
+  conf: 0.001
+  iou: 0.65
+  max_det: 100

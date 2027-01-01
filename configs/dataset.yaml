@@ -1,8 +1,9 @@
-# Shared dataset configuration (auto-detected on local Windows or Kaggle)
+# Shared dataset configuration (single source of truth for local Windows & Kaggle)
 project:
   name: CE888_Surgical_Instrument_Detection
   seed: 42
   n_folds: 5
+  expected_folds_md5: "dff95541bbfdf1d44d33fd1ab7271c46"
 
 classes:
   0: Bistoury
@@ -33,9 +34,9 @@ image_properties:
 domain_clustering:
   n_clusters: 3
   expected_names:
+    - dark_matte
     - metal_tray
     - white_matte
-    - dark_matte
 
 submission:
   default_filename: sample_submission_test.json

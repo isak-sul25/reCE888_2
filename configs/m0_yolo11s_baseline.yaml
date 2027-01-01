@@ -1,24 +1,25 @@
-# M0: Baseline YOLO11s @ 640px with default Ultralytics augmentations
+# M0: Baseline YOLO11s @ 640px with default Ultralytics augmentations (Tier 1)
 id: m0_yolo11s_baseline
+tier: 1
 family: ultralytics
+arch: yolo
 description: "Standard YOLO11s baseline at native 640px with default Ultralytics augmentations"
 model: yolo11s.pt
 seed: 42
 
 training:
   imgsz: 640
-  epochs: 100
+  epochs: 120
   patience: 25
-  batch: 16
+  batch: 32
   optimizer: auto
   cos_lr: false
+  deterministic: false
   amp: true
   workers: 2
   cache: ram
-  deterministic: true
   pretrained: true
-  close_mosaic: 10
-  # Default Ultralytics augmentations preserved explicitly for reproducibility
+  close_mosaic: 20
   hsv_h: 0.015
   hsv_s: 0.7
   hsv_v: 0.4
