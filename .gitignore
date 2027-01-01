@@ -1,0 +1,62 @@
+# Raw assessment dataset & archives (never commit to GitHub)
+CE888-data-resit/
+CE888-data-resit.zip
+data/
+*.zip
+*.tar
+*.tar.gz
+
+# Model weights & training runs
+*.pt
+*.pth
+*.onnx
+*.engine
+*.safetensors
+runs/
+checkpoints/
+wandb/
+mlruns/
+
+# Intermediate large prediction dumps & cached folds
+work/
+kaggle_work/
+oof_raw/
+test_raw/
+coco_cache/
+yolo_folds/
+
+# Python / Jupyter / IDE
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.ipynb_checkpoints/
+.idea/
+.vscode/
+.DS_Store
+__MACOSX/
+Thumbs.db
+
+# LaTeX build artifacts
+report/*.aux
+report/*.bbl
+report/*.blg
+report/*.log
+report/*.out
+report/*.toc
+report/*.lof
+report/*.lot
+report/*.fls
+report/*.fdb_latexmk
+report/*.synctex.gz
+report/*.nav
+report/*.snm
+report/*.vrb
+
+# Explicitly track key reproducible deliverables
+!splits/folds.csv
+!outputs/metrics/
+!outputs/figures/
+!outputs/submission/

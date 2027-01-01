@@ -1,0 +1,52 @@
+# M3: Transformer-based detector (RT-DETR-L @ 640px, Hungarian matching, NMS-free)
+id: m3_rtdetr_l_640
+family: ultralytics
+description: "RT-DETR-L with global self-attention and end-to-end set matching for overlapping/occluded metallic instruments"
+model: rtdetr-l.pt
+seed: 42
+
+training:
+  imgsz: 640
+  epochs: 100
+  patience: 25
+  batch: 8  # Sized safely for Kaggle T4/P100 16GB VRAM
+  optimizer: AdamW
+  lr0: 0.0002
+  lrf: 0.01
+  weight_decay: 0.0001
+  warmup_epochs: 5.0
+  cos_lr: true
+  amp: true
+  workers: 2
+  cache: ram
+  deterministic: true
+  pretrained: true
+  close_mosaic: 15
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.4
+  degrees: 20.0
+  translate: 0.1
+  scale: 0.4
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.5
+  fliplr: 0.5
+  mosaic: 0.5
+  mixup: 0.0
+  copy_paste: 0.1
+  albumentations: true
+  albumentations_spec:
+    clahe_p: 0.25
+    clahe_clip_limit: 2.0
+    brightness_contrast_p: 0.4
+    brightness_limit: 0.2
+    contrast_limit: 0.2
+    gamma_p: 0.25
+    gauss_noise_p: 0.15
+    blur_p: 0.05
+
+inference:
+  conf: 0.001
+  iou: 0.65  # Ignored by NMS-free RT-DETR head; logged for parity
+  max_det: 100

@@ -1,0 +1,45 @@
+# Shared dataset configuration (auto-detected on local Windows or Kaggle)
+project:
+  name: CE888_Surgical_Instrument_Detection
+  seed: 42
+  n_folds: 5
+
+classes:
+  0: Bistoury
+  1: Dissection Forceps
+  2: Straight Scissors
+  3: Curved Scissor
+
+paths:
+  # Local extracted layout (nested folder from CE888-data-resit.zip)
+  local_root: CE888-data-resit/CE888-data-resit
+  train_images_rel: Images/Train/images
+  test_images_rel: Images/Test/images
+  train_labels_rel: Labels/labels_train.json
+  sample_submission_rel: Labels/labels_test_sample.json
+  # Kaggle fallback search roots (auto-resolved if running on Kaggle)
+  kaggle_input_root: /kaggle/input
+  kaggle_working_root: /kaggle/working
+  # Repository artifact destinations
+  splits_csv: splits/folds.csv
+  outputs_dir: outputs
+
+image_properties:
+  width: 640
+  height: 480
+  raw_channels: 1
+  backbone_channels: 3  # Replicated grayscale (L -> RGB) for pretrained ImageNet backbones
+
+domain_clustering:
+  n_clusters: 3
+  expected_names:
+    - metal_tray
+    - white_matte
+    - dark_matte
+
+submission:
+  default_filename: sample_submission_test.json
+  # NOTE: PDF brief cites "sample_submission_test.json", whereas the zip ships "labels_test_sample.json".
+  # Confirm exact expected filename with Dr Haider Raza (h.raza@essex.ac.uk) before FASER submission.
+  round_coords: 6
+  round_conf: 6

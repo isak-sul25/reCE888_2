@@ -1,0 +1,56 @@
+# M1: Domain-tuned YOLO11s @ 640px for grayscale reflective metallic surgical instruments
+id: m1_yolo11s_domain_aug
+family: ultralytics
+description: "YOLO11s @ 640px with grayscale/metal-tray domain-tuned geometric, photometric, and copy-paste augmentations"
+model: yolo11s.pt
+seed: 42
+
+training:
+  imgsz: 640
+  epochs: 120
+  patience: 30
+  batch: 16
+  optimizer: AdamW
+  lr0: 0.001
+  lrf: 0.01
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: true
+  amp: true
+  workers: 2
+  cache: ram
+  deterministic: true
+  pretrained: true
+  close_mosaic: 15
+  # Disable meaningless hue/saturation jitter on single-channel grayscale images
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.45
+  # Top-down surgical tray geometry supports full flips and moderate rotations
+  degrees: 25.0
+  translate: 0.1
+  scale: 0.5
+  shear: 2.0
+  perspective: 0.0002
+  flipud: 0.5
+  fliplr: 0.5
+  # Boost scarce multi-object / occluded scenes (only 23 four-object images in train)
+  mosaic: 0.8
+  mixup: 0.1
+  copy_paste: 0.15
+  # Custom Albumentations transform applied via Ultralytics callback / dataset wrapper
+  albumentations: true
+  albumentations_spec:
+    clahe_p: 0.25
+    clahe_clip_limit: 2.0
+    brightness_contrast_p: 0.4
+    brightness_limit: 0.25
+    contrast_limit: 0.25
+    gamma_p: 0.3
+    gauss_noise_p: 0.2
+    blur_p: 0.1
+
+inference:
+  conf: 0.001
+  iou: 0.65
+  max_det: 100

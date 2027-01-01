@@ -1,0 +1,37 @@
+# M4: Two-stage CNN reference detector (Torchvision Faster R-CNN ResNet50-FPN v2)
+id: m4_fasterrcnn_r50fpnv2
+family: torchvision
+description: "Classic two-stage anchor-based RPN + RoIAlign detector with ResNet50-FPN v2 backbone"
+model: fasterrcnn_resnet50_fpn_v2
+seed: 42
+num_classes: 5  # 4 instrument classes (1..4 in torchvision, mapped back to 0..3) + background (0)
+
+training:
+  min_size: 640
+  max_size: 800
+  epochs: 25
+  patience: 8
+  batch: 8
+  optimizer: AdamW
+  lr: 0.00015
+  weight_decay: 0.0001
+  warmup_epochs: 2
+  grad_clip_norm: 10.0
+  amp: true
+  workers: 2
+  pretrained: true
+  trainable_backbone_layers: 5
+  aug:
+    hflip_p: 0.5
+    vflip_p: 0.5
+    rotate_limit: 20
+    rotate_p: 0.5
+    clahe_p: 0.25
+    brightness_contrast_p: 0.4
+    gamma_p: 0.3
+    gauss_noise_p: 0.2
+
+inference:
+  box_score_thresh: 0.001
+  box_nms_thresh: 0.55
+  box_detections_per_img: 100

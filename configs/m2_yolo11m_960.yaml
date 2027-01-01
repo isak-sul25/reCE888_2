@@ -1,0 +1,52 @@
+# M2: Capacity + resolution ablation (YOLO11m @ 960px with domain-tuned augmentations)
+id: m2_yolo11m_960
+family: ultralytics
+description: "YOLO11m upscaled to 960px to preserve fine curvature cues (Straight vs Curved Scissors) and thin Bistoury blades"
+model: yolo11m.pt
+seed: 42
+
+training:
+  imgsz: 960
+  epochs: 120
+  patience: 30
+  batch: 8  # Sized safely for Kaggle T4/P100 16GB VRAM at 960px
+  optimizer: AdamW
+  lr0: 0.0008
+  lrf: 0.01
+  weight_decay: 0.0005
+  warmup_epochs: 3.0
+  cos_lr: true
+  amp: true
+  workers: 2
+  cache: false  # Avoid RAM pressure at 960px on Kaggle
+  deterministic: true
+  pretrained: true
+  close_mosaic: 15
+  hsv_h: 0.0
+  hsv_s: 0.0
+  hsv_v: 0.45
+  degrees: 25.0
+  translate: 0.1
+  scale: 0.5
+  shear: 2.0
+  perspective: 0.0002
+  flipud: 0.5
+  fliplr: 0.5
+  mosaic: 0.8
+  mixup: 0.1
+  copy_paste: 0.15
+  albumentations: true
+  albumentations_spec:
+    clahe_p: 0.25
+    clahe_clip_limit: 2.0
+    brightness_contrast_p: 0.4
+    brightness_limit: 0.25
+    contrast_limit: 0.25
+    gamma_p: 0.3
+    gauss_noise_p: 0.2
+    blur_p: 0.1
+
+inference:
+  conf: 0.001
+  iou: 0.65
+  max_det: 100
