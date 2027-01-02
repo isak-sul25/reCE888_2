@@ -24,9 +24,14 @@ from .wbf_utils import fuse_predictions_wbf
 def _load_or_fuse_model_test_preds(
     model_id: str, test_dir: Path, test_stems: List[str], min_conf: float = 0.001, max_det: int = 100, max_pre_wbf: int = 50
 ) -> Dict[str, List[dict]]:
-    paths = sorted(test_dir.glob(f"test_{model_id}_fold*.json.gz"))
+    by_stem: Dict[str, Path] = {}
+    for p in sorted(test_dir.glob(f"test_{model_id}_fold*.json")):
+        by_stem[p.stem] = p
+    for p in sorted(test_dir.glob(f"test_{model_id}_fold*.json.gz")):
+        by_stem[p.name[:-8]] = p  # prefer .json.gz if both exist
+    paths = [by_stem[k] for k in sorted(by_stem.keys())]
     if not paths:
-        raise FileNotFoundError(f"No pre-computed test_*.json.gz found for {model_id} in {test_dir}")
+        raise FileNotFoundError(f"No pre-computed test_*.json[.gz] found for {model_id} in {test_dir}")
     fp_list = []
     for p in paths:
         raw = read_json_or_gz(p)

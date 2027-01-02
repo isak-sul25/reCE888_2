@@ -125,7 +125,9 @@ def is_fold_complete(
     root = Path(work_dir)
     wpath = root / "weights" / weight_filename(model_id, fold, family)
     oof_path = root / "oof_preds" / f"oof_{model_id}_fold{fold}.json"
-    test_path = root / "test_preds" / f"test_{model_id}_fold{fold}.json.gz"
+    test_path_gz = root / "test_preds" / f"test_{model_id}_fold{fold}.json.gz"
+    test_path_json = root / "test_preds" / f"test_{model_id}_fold{fold}.json"
+    test_path = test_path_gz if test_path_gz.exists() else test_path_json
     cfg_path = root / "configs_resolved" / f"{model_id}_fold{fold}_config.yaml"
 
     if not allow_epochs_override and cfg_path.exists():
@@ -202,6 +204,7 @@ def hydrate_from_kaggle_input(
         ("*_best.pt", "weights", "weights_linked"),
         ("*_best.pth", "weights", "weights_linked"),
         ("test_*.json.gz", "test_preds", "test_preds_linked"),
+        ("test_*.json", "test_preds", "test_preds_linked"),
     ]
     copy_rules: List[tuple[str, str, str]] = [
         ("oof_*.json", "oof_preds", "oof_copied"),
