@@ -22,20 +22,64 @@ from .wbf_utils import fuse_predictions_wbf
 
 
 def _load_or_fuse_model_test_preds(
-    model_id: str, test_dir: Path, test_stems: List[str], min_conf: float = 0.001, max_det: int = 100, max_pre_wbf: int = 50
+    model_id: str,
+    work_dir: Path,
+    test_img_dir: Path,
+    test_stems: List[str],
+    min_conf: float = 0.001,
+    max_det: int = 100,
+    max_pre_wbf: int = 50,
 ) -> Dict[str, List[dict]]:
+    test_dir = work_dir / "test_preds"
     by_stem: Dict[str, Path] = {}
     for p in sorted(test_dir.glob(f"test_{model_id}_fold*.json")):
         by_stem[p.stem] = p
     for p in sorted(test_dir.glob(f"test_{model_id}_fold*.json.gz")):
         by_stem[p.name[:-8]] = p  # prefer .json.gz if both exist
     paths = [by_stem[k] for k in sorted(by_stem.keys())]
-    if not paths:
-        raise FileNotFoundError(f"No pre-computed test_*.json[.gz] found for {model_id} in {test_dir}")
+
     fp_list = []
-    for p in paths:
-        raw = read_json_or_gz(p)
-        fp_list.append({s: sorted(v, key=lambda d: float(d["score"]), reverse=True)[:max_pre_wbf] for s, v in raw.items()})
+    if paths:
+        for p in paths:
+            raw = read_json_or_gz(p)
+            fp_list.append({s: sorted(v, key=lambda d: float(d["score"]), reverse=True)[:max_pre_wbf] for s, v in raw.items()})
+    else:
+        # Fallback: live GPU inference from saved weights if test_preds were not hydrated
+        import gc
+        import torch
+        weights_dir = work_dir / "weights"
+        cfg_path = Path("configs") / f"{model_id}.yaml"
+        m_cfg = load_yaml(cfg_path) if cfg_path.exists() else {}
+        if "fasterrcnn" in model_id:
+            from .train_frcnn import build_frcnn, _infer_stems
+            wpaths = sorted(weights_dir.glob(f"{model_id}_fold*_best.pth"))
+            if not wpaths:
+                raise FileNotFoundError(f"No test_preds or weights found for {model_id}")
+            device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+            for wp in wpaths:
+                m = build_frcnn(m_cfg.get("training", {}), m_cfg.get("inference", {}), num_classes=int(m_cfg.get("num_classes", 5))).to(device)
+                m.load_state_dict(torch.load(wp, map_location=device))
+                raw = _infer_stems(m, test_img_dir, test_stems, device=device, batch=8)
+                fp_list.append({s: sorted(v, key=lambda d: float(d["score"]), reverse=True)[:max_pre_wbf] for s, v in raw.items()})
+                del m; gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+        else:
+            from ultralytics import RTDETR, YOLO
+            from .train_ultralytics import predict_ultralytics_stems
+            arch = str(m_cfg.get("arch", "rtdetr" if "rtdetr" in model_id else "yolo"))
+            imgsz = int(m_cfg.get("training", {}).get("imgsz", 800 if "800" in model_id else 640))
+            wpaths = sorted(weights_dir.glob(f"{model_id}_fold*_best.pt"))
+            if not wpaths:
+                raise FileNotFoundError(f"No test_preds or weights found for {model_id}")
+            for wp in wpaths:
+                m = RTDETR(str(wp)) if arch == "rtdetr" else YOLO(str(wp))
+                raw = predict_ultralytics_stems(m, test_img_dir, test_stems, imgsz=imgsz, conf=min_conf, max_det=max_det)
+                fp_list.append({s: sorted(v, key=lambda d: float(d["score"]), reverse=True)[:max_pre_wbf] for s, v in raw.items()})
+                del m; gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+
     if len(fp_list) == 1:
         return fp_list[0]
     return fuse_predictions_wbf(fp_list, test_stems, iou_thr=0.55, skip_box_thr=min_conf, conf_type="avg", max_det=max_det)
@@ -84,13 +128,13 @@ def main() -> None:
 
     if win["strategy"] == "wbf_cross_family" and win.get("best_wbf"):
         bw = win["best_wbf"]
-        m_preds = [_load_or_fuse_model_test_preds(m, test_dir, test_stems, args.min_conf, args.max_det) for m in bw["models"]]
+        m_preds = [_load_or_fuse_model_test_preds(m, work_dir, paths["test_images"], test_stems, args.min_conf, args.max_det) for m in bw["models"]]
         final_preds = fuse_predictions_wbf(
             m_preds, test_stems, weights=bw["weights"], iou_thr=bw["iou_thr"],
             skip_box_thr=bw["skip_box_thr"], conf_type=bw["conf_type"], max_det=args.max_det,
         )
     else:
-        final_preds = _load_or_fuse_model_test_preds(str(win["selected_single_model"]), test_dir, test_stems, args.min_conf, args.max_det)
+        final_preds = _load_or_fuse_model_test_preds(str(win["selected_single_model"]), work_dir, paths["test_images"], test_stems, args.min_conf, args.max_det)
 
     submission = format_submission_dict(
         final_preds, test_stems, min_conf=args.min_conf, max_det=args.max_det,

@@ -170,10 +170,10 @@ def main() -> None:
         fold,
         family="torchvision",
         expected_test_count=len(test_stems),
-        require_test_preds=not args.skip_test,
+        require_test_preds=False,
         allow_epochs_override=bool(args.epochs_override is not None),
     ):
-        print(f"[SKIP] {model_id} fold {fold} already complete and validated.")
+        print(f"[SKIP-TRAIN] {model_id} fold {fold} already trained; weights + OOF intact.")
         return
 
     torch.manual_seed(seed + fold)

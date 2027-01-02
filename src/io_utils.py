@@ -117,7 +117,7 @@ def is_fold_complete(
     fold: int,
     family: str = "ultralytics",
     expected_test_count: int = 2107,
-    require_test_preds: bool = True,
+    require_test_preds: bool = False,
     min_weight_bytes: int = 1_000_000,
     allow_epochs_override: bool = False,
 ) -> bool:
@@ -241,6 +241,18 @@ def hydrate_from_kaggle_input(
                 if not dst.exists():
                     atomic_copy_file(src, dst)
                     counts[key] += 1
+
+    if counts["test_preds_linked"] == 0:
+        for root_str in input_roots:
+            root = Path(root_str)
+            if not root.exists():
+                continue
+            for tp_dir in root.rglob("test_preds"):
+                if tp_dir.is_dir():
+                    sample = [p.name for p in sorted(tp_dir.iterdir())[:3]]
+                    if sample:
+                        print(f"[Hydrate] Found test_preds dir {tp_dir} sample={sample}")
+                    break
 
     return counts
 
